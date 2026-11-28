@@ -444,7 +444,40 @@
           ? {typ: 'tal', q: `${sv(x)} · ${tus(g)} =`, svar: d1(x * g), ledtrad: `Multiplikation med ${tus(g)}: talet blir ${tus(g)} gånger större. Decimaltecknet flyttar ${String(g).length - 1} steg åt höger.`}
           : {typ: 'tal', q: `${sv(x)} / ${tus(g)} =`, svar: d1(x / g), ledtrad: `Division med ${tus(g)}: talet blir ${tus(g)} gånger mindre. Decimaltecknet flyttar ${String(g).length - 1} steg åt vänster.`};
       }},
-    overslag: {del: 'rakna', ikon: '🎯', namn: 'Överslagsräkning', kort: 'Ungefär hur mycket? Välj det rimliga svaret',
+    avrundning: {del: 'rakna', ikon: '〰️', namn: 'Avrundning', kort: 'Gör ett tal enklare: till tiotal, hundratal, heltal …', skillnad: true,
+      exempel: 'Avrunda <b>348</b> till närmaste tiotal.<br>Titta på siffran till höger om tiotalssiffran: <u>8</u>. Den är 5 eller mer, så avrunda <b>uppåt</b>: 348 ≈ <b>350</b>.<br>Är siffran 0–4 avrundar du <b>nedåt</b>: 343 ≈ 340.',
+      val: NIVA('till närmaste tiotal', 'till närmaste hundratal och tusental', 'decimaltal: till heltal och tiondelar'),
+      gen(v) {
+        // n = talet i minsta enheten (heltal), steg = avrunda till detta antal enheter, skala = enhetens värde
+        const fraga = (n, steg, skala, plats, hoger) => {
+          const rest = n % steg, svarN = rest * 2 >= steg ? n - rest + steg : n - rest, s = Math.floor(rest / (steg / 10));
+          const visa = x => skala < 1 ? sv(d1(x * skala)) : tus(x);
+          return {typ: 'tal', q: `Avrunda <b class="gt-tal">${visa(n)}</b> till närmaste ${plats}.`, svar: d1(svarN * skala),
+            ledtrad: `Titta på ${hoger}: ${s}. ${s >= 5 ? '5–9 betyder avrunda uppåt.' : '0–4 betyder avrunda nedåt.'}`,
+            fakta: `${visa(n)} ≈ ${visa(svarN)} (närmaste ${plats})`};
+        };
+        const intehel = (a, b, m) => { let n; do n = r(a, b); while (n % m === 0); return n; };
+        if (v === '1') {
+          const n = val([intehel(11, 99, 10), intehel(101, 999, 10)]);
+          if (Math.random() < .7) return fraga(n, 10, 1, 'tiotal', 'entalssiffran');
+          if (Math.random() < .5) {
+            const ner = n - n % 10, upp = ner + 10;
+            return {typ: 'val', q: `Ska <b>${n}</b> avrundas uppåt eller nedåt till närmaste tiotal?`, alt: n % 10 >= 5 ? [`uppåt till ${upp}`, `nedåt till ${ner}`] : [`nedåt till ${ner}`, `uppåt till ${upp}`],
+              ledtrad: `Entalssiffran är ${n % 10}. 0–4: nedåt. 5–9: uppåt.`};
+          }
+          const m = r(3, 9) * 10 + (Math.random() < .5 ? 0 : r(1, 8) * 100);
+          return {typ: 'val', q: `Vilket tal blir <b>${m}</b> när du avrundar till närmaste tiotal?`, alt: fyra(String(m + val([-5, -4, -3, -2, -1, 1, 2, 3, 4])), [m + 5, m + 6, m + 7, m - 6, m - 7, m - 8].map(String)),
+            ledtrad: `Talen från ${m - 5} till ${m + 4} avrundas till ${m}.`};
+        }
+        if (v === '2') return Math.random() < .55 ? fraga(intehel(101, 9999, 100), 100, 1, 'hundratal', 'tiotalssiffran') : fraga(intehel(1001, 99999, 1000), 1000, 1, 'tusental', 'hundratalssiffran');
+        const k = r(0, 2);
+        if (k === 0) return fraga(intehel(11, 199, 10), 10, .1, 'heltal', 'tiondelssiffran');
+        if (k === 1) return fraga(intehel(101, 1999, 10), 10, .01, 'tiondel', 'hundradelssiffran');
+        const t = intehel(101, 999, 10), sak = val(['En bok', 'En tröja', 'Ett par skor', 'En biljett', 'Ett spel']);
+        return Object.assign(fraga(t, 10, .1, 'krona', 'första siffran efter kommat'),
+          {q: `${sak} kostar <b class="gt-tal">${sv(t / 10)}0 kr</b>. Avrunda priset till hela kronor.`, enhet: 'kr', fakta: `${sv(t / 10)}0 kr ≈ ${Math.round(t / 10)} kr`});
+      }},
+    overslag: {del: 'rakna', ikon: '🎯', namn: 'Överslagsräkning', kort: 'Ungefär hur mycket? Välj det rimliga svaret', skillnad: true,
       exempel: 'Ungefär hur mycket är <b>49 · 21</b>?<br>Avrunda: 49 ≈ 50 och 21 ≈ 20. Räkna 50 · 20 = <b>1 000</b>.',
       val: NIVA('addition och subtraktion', 'multiplikation och division', 'pengar och decimaltal'),
       gen(v) {
@@ -570,6 +603,10 @@
   // ---------- Visning ----------
   if (window.MK_IK2) Object.entries(OV).forEach(([k, o]) => { o.ikonBild = `<img src="bilder/ikoner/gt-${k}.png" alt="">`; o.ikon = `<img class="gt-ikm" src="bilder/ikoner/gt-${k}.png" alt="">`; });  // enhetliga ikoner (enhetliga_ikoner.py)
   const DELAR = [['position', 'Positionssystemet', 'Förstå ental, tiotal, hundratal, tusental och decimalernas platsvärde.'], ['rakna', 'Huvudräkning', 'Räkna i huvudet. Du får 10 uppgifter med nya tal varje gång.'], ['tid', 'Klocka och tid', 'Läs klockan, ställ visarna och räkna med tid.'], ['enhet', 'Enheter', 'Längd, volym, vikt och tid. Välj rätt enhet och byt mellan enheter.']];
+  // Avrundning eller överslag? Skillnaden ligger i syftet. Visas i båda övningarna och under Huvudräkning.
+  const SKILLNAD = `<div class="gt-skill"><div><b>Avrundning</b><i>Syfte: skriva ett tal enklare</i><p>Du har redan ett tal, till exempel ett svar, ett mätvärde eller ett pris. Du gör talet enklare eller visar det med lagom noggrannhet.</p><p class="gt-ex2">348 elever ≈ <b>350</b> elever<br>2,846 kg ≈ <b>2,8</b> kg<br>24,60 kr ≈ <b>25</b> kr</p></div>
+    <div><b>Överslagsräkning</b><i>Syfte: få ett ungefärligt svar på en uträkning</i><p>Du ska räkna något, men vill snabbt veta ungefär vad svaret blir. Då ser du om ditt exakta svar är rimligt. Du avrundar talen först och räknar sedan.</p><p class="gt-ex2">49 · 21 ≈ 50 · 20 = <b>1 000</b><br>Räknade du 49 · 21 = 10&nbsp;290? Överslaget visar att det är fel.</p></div></div>
+    <p class="gt-skill-n"><b>Kort sagt:</b> avrundning gör <b>ett tal</b> enklare. Överslagsräkning ger ett ungefärligt <b>svar på en uträkning</b>. Avrundning är verktyget du använder när du gör ett överslag.</p>`;
   const KLOCKORD = [[7, 0, 'klockan 7', '7.00'], [7, 30, 'halv 8', '7.30'], [7, 15, 'kvart över 7', '7.15'], [7, 45, 'kvart i 8', '7.45'], [7, 5, 'fem över 7', '7.05'], [7, 55, 'fem i 8', '7.55']];
   // Startvy (2026-11-22): fyra rutor, en per del, som leder till #del-<del>
   const DELIK = {position: 'position', rakna: 'huvud', tid: 'klocka', enhet: 'enheter'};
@@ -583,6 +620,12 @@
 .gt-start b{display:block;font-family:Fraunces,Georgia,serif;font-size:26px;line-height:1.2}.gt-start small{display:block;margin-top:6px;font-size:16px;line-height:1.45;color:#4A433C}
 .gt-start em{display:inline-block;margin-top:12px;font-style:normal;font-weight:800;font-size:15px;color:#fff;background:var(--ink);border-radius:999px;padding:6px 14px}
 .gt-allad{display:inline-block;margin:0 0 14px;font-weight:700;color:var(--ink)}
+.gt-skill{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:4px 0 0}.gt-skill>div{background:var(--vl);border-radius:14px;padding:12px 16px}
+.gt-skill>div>b{display:block;font-size:18px;color:var(--ink)}.gt-skill i{display:block;font-style:normal;font-weight:700;font-size:15px;color:#4A433C;margin-top:2px}
+.gt-skill p{margin:8px 0 0;font-size:15.5px;line-height:1.55}.gt-skill .gt-ex2{background:#fff;border-radius:10px;padding:8px 12px}
+.gt-skill-n{margin:12px 0 0;padding:0 0 14px;font-size:15.5px;line-height:1.55}
+.gt-trappor .gt-skill p,.gt-trappor p.gt-skill-n{display:block}.gt-trappor .gt-skill p b,.gt-trappor p.gt-skill-n b{width:auto}
+@media (max-width:640px){.gt-skill{grid-template-columns:1fr}}
 @media (max-width:800px){.gt-start{grid-template-columns:1fr;gap:12px}.gt-start a{padding:16px 18px;gap:14px}.gt-start .gs-ik{width:68px;height:68px;font-size:34px}.gt-start b{font-size:21px}.gt-start small{font-size:15px}.gt-start em{margin-top:8px}}
 </style>`);
   function startvy() {
@@ -600,6 +643,7 @@
       (d === 'position' ? `<details class="gt-ord"><summary>📖 Positionstabellen</summary><div class="gt-trappor">${postabell([3, 7, 5, 2, 4, 8, 6].map((s, i) => ({s, e: 3 - i})))}
         <ul><li>Talet ovan är <b>3 752,486</b>. Siffrans <b>position</b> avgör siffrans <b>platsvärde</b>: 7 har värdet 700 och 8 har värdet 0,08.</li><li>Varje plats är <b>10 gånger större</b> än platsen till höger.</li><li><b>10 ental = 1 tiotal</b>, 10 tiotal = 1 hundratal, 10 hundratal = 1 tusental.</li>
         <li><b>10 tiondelar = 1 ental</b>, 10 hundradelar = 1 tiondel, 10 tusendelar = 1 hundradel.</li><li>Decimaltecknet (<b>kommat</b>) står mellan entalen och tiondelarna. Till vänster om kommat heter platserna något med <b>tal</b>, till höger något med <b>del</b>.</li><li>Ett tal skrivet med sina platsvärden är skrivet i <b>utvecklad form</b>: 4 327 = 4 000 + 300 + 20 + 7.</li><li><b>Nollan</b> håller en plats tom: 305 = 3 hundratal, 0 tiotal och 5 ental.</li></ul></div></details>` : '') +
+      (d === 'rakna' ? `<details class="gt-ord"><summary>📖 Avrundning eller överslag?</summary><div class="gt-trappor">${SKILLNAD}</div></details>` : '') +
       (d === 'tid' ? `<details class="gt-ord"><summary>📖 Att läsa av klockan</summary><div class="gt-ordgrid">${KLOCKORD.map(([h, m, f, d]) => `<div>${klocka(h, m, 'liten')}<b>${f}</b><span>${d}</span></div>`).join('')}</div>
         <ul><li><b>timvisaren</b> = den korta visaren, <b>minutvisaren</b> = den långa visaren</li><li><b>över</b> = minuter efter hel timme</li><li><b>i</b> = minuter kvar till nästa timme</li><li><b>halv 8</b> = halvvägs till 8, alltså 7.30</li>
         <li><b>morgon</b> ca 05–10, <b>förmiddag</b> 10–12, <b>eftermiddag</b> 12–18, <b>kväll</b> 18–24</li><li><b>1 h</b> (timme) = 60 min, <b>1 min</b> (minut) = 60 s (sekunder), <b>1 dygn</b> = 24 h</li></ul></details>` : '') +
@@ -611,6 +655,7 @@
     const o = OV[k];
     el.innerHTML = `<div class="kort-t gt-val"><div class="topp"><span>${o.ikon} ${o.namn}</span></div>
       <div class="gt-ex"><span aria-hidden="true">💡</span><div><b>Så gör du</b><p>${o.exempel}</p></div></div>
+      ${o.skillnad ? `<details class="gt-ord"><summary>🤔 Avrundning eller överslag? Vad är skillnaden?</summary><div class="gt-trappor">${SKILLNAD}</div></details>` : ''}
       <h3>${o.valrubrik || 'Välj nivå'}</h3><div class="valj gt-niva">${o.val.map(([v, n, p]) => `<button data-v="${v}">${n ? `<b>${n}</b>` : ''}${p || ''}</button>`).join('')}</div>
 </div>`;
     el.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { location.hash = k + '/' + b.dataset.v; });
