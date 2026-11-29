@@ -84,4 +84,28 @@ document.getElementById('appJa').onclick=function(){if(!d)return;d.prompt();d.us
 document.getElementById('appNej').onclick=function(){t.classList.remove('syns');try{localStorage.setItem('appNej','1')}catch(e){}};
 window.addEventListener('appinstalled',function(){t.classList.remove('syns')});})();
 </script>
+<style>
+.mv-tillbaka{font:inherit;font-weight:800;font-size:16px;color:var(--ink);background:#fff;border:2px solid var(--ink);border-radius:999px;padding:9px 18px;margin:0 0 14px;cursor:pointer;touch-action:manipulation}
+.mv-tillbaka:hover{background:var(--vl)}
+.gt-allad{display:none!important}
+</style>
+<script>
+(function () {
+  var el = document.getElementById('trana'); if (!el || !window.GT_TEST) return;
+  var n = 0, hopp = false, b = document.createElement('button');
+  b.type = 'button'; b.className = 'mv-tillbaka'; b.textContent = '\u2190 Tillbaka';
+  el.parentNode.insertBefore(b, el);
+  function delar() { return decodeURIComponent(location.hash.slice(1)).split('/'); }
+  function foralder() {
+    var d = delar(), o = GT_TEST.OV[d[0]];
+    if (o && d[1]) return '#' + d[0];
+    if (o) return '#del-' + o.del;
+    return '#alla';
+  }
+  function visa() { var k = delar()[0]; b.style.display = k && k !== 'alla' ? '' : 'none'; }
+  window.addEventListener('hashchange', function () { if (hopp) hopp = false; else n++; visa(); });
+  b.onclick = function () { if (n > 0) { n -= 2; history.back(); } else { hopp = true; location.replace(location.href.split('#')[0] + foralder()); } };
+  visa();
+})();
+</script>
 </body></html>
