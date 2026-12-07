@@ -1,6 +1,6 @@
 // Matteverkstad – offline-stöd. VERSION byts automatiskt av bygg.py.
-const VERSION = 'mv-8c695494';
-const FILER = ['./', 'index.html', 'stil.css?v=8c695494', 'grundtraning.js?v=8c695494', 'manifest.webmanifest',
+const VERSION = 'mv-tl1207';
+const FILER = ['./', 'index.html', 'stil.css?v=8c695494', 'grundtraning.js?v=tl1207', 'manifest.webmanifest',
   'bilder/kompass.png', 'bilder/ikon-192.png', 'bilder/ikon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILER)).then(() => self.skipWaiting()));

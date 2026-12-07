@@ -600,17 +600,308 @@
       }},
   };
 
+  // ---------- Negativa tal på tallinjen (2026-12-07) ----------
+  // Typ 'hopp': eleven gör uträkningen steg för steg på tallinjen (start, skriv om, riktning, hoppa).
+  // Tallinjen ritas i verklig bredd (tlRita) så att texten blir lika stor på Chromebook och mobil.
+  const fm = n => n < 0 ? '−' + (-n) : String(n);          // −3 med riktigt minustecken
+  const fp = n => n < 0 ? '(−' + (-n) + ')' : String(n);    // andra talet: (−6)
+  const uttr = (a, op, b) => `${fm(a)} ${op} ${fp(b)}`;
+  const tlD = (a, op, b) => op === '+' ? b : -b;             // förflyttningen med tecken
+  const tlNb = t => t.replace(/([=+−]) (?=[\d(−])/g, '$1\u00a0');  // tecken och tal på samma rad
+  const tlJson = o => JSON.stringify(o).replace(/'/g, '&#39;');
+  const tlHopp = (a, d) => Array.from({length: Math.abs(d)}, (_, i) => a + Math.sign(d) * (i + 1));
+  function tlSkala(o, W) {
+    const alla = o.tal.filter(t => typeof t === 'number' && isFinite(t));
+    let lo, hi;
+    if (W >= 560 && alla.every(t => Math.abs(t) <= 10)) { lo = -10; hi = 10; }
+    else {
+      lo = Math.min(0, ...alla) - 1; hi = Math.max(0, ...alla) + 1;
+      const min = W >= 560 ? 14 : 8;
+      while (hi - lo < min) { lo--; if (hi - lo < min) hi++; }
+    }
+    const P = 24, u = (W - 2 * P) / (hi - lo);
+    return {lo, hi, P, u, X: t => P + (t - lo) * u};
+  }
+  function tlSvg(o, W) {
+    const {lo, hi, X, u} = tlSkala(o, W), H = o.lag ? 82 : 132, Y = o.lag ? 42 : 92, MK = '#2E3A36';
+    const tick = [1, 2, 5, 10, 20].find(k => k * u >= 6) || 50;
+    const lw = Math.max(fm(lo).length, fm(hi).length) * 8 + 8;
+    const lab = [1, 2, 5, 10, 20, 50, 100].find(k => k % tick === 0 && k * u >= lw) || 100;
+    const fh = t => t < 0 ? '#9A4A35' : t > 0 ? '#1E5F68' : MK;
+    const viktiga = new Set([o.start, o.slut, o.mark].filter(t => typeof t === 'number'));
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"${o.tryck ? ' class="tryck"' : ''} role="img" aria-label="Tallinje från ${fm(lo)} till ${fm(hi)}">
+      <defs><marker id="tlpH" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#1E5F68"/></marker>
+      <marker id="tlpV" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#D0603F"/></marker></defs>`;
+    if (o.tryck) s += `<rect x="0" y="0" width="${W}" height="${H}" fill="transparent"/>`;
+    s += `<path d="M${X(lo) - 14} ${Y} H${X(hi) + 14}" stroke="${MK}" stroke-width="3"/><path d="M${X(hi) + 18} ${Y} l-11 -6.5 v13z" fill="${MK}"/><path d="M${X(lo) - 18} ${Y} l11 -6.5 v13z" fill="${MK}"/>`;
+    for (let t = Math.ceil(lo / tick) * tick; t <= hi; t += tick) {
+      const x = X(t), stor = t % lab === 0, h = t === 0 ? 12 : stor ? 8 : 5;
+      s += `<path d="M${x} ${Y - h} V${Y + h}" stroke="${MK}" stroke-width="${t === 0 ? 3 : 2}"/>`;
+      if (stor && !viktiga.has(t)) s += `<text x="${x}" y="${Y + 31}" text-anchor="middle" font-size="16" font-weight="${t === 0 ? 800 : 600}" fill="${fh(t)}">${fm(t)}</text>`;
+    }
+    // hoppen
+    const p = typeof o.start === 'number' ? [o.start, ...(o.hopp || [])] : [];
+    if (p.length > 1) {
+      const per = p.length <= 13 && u >= 9;
+      const delar = per ? p.slice(1).map((t, i) => [p[i], t]) : [[p[0], p[p.length - 1]]];
+      delar.forEach(([a, b], i) => {
+        const x1 = X(a), x2 = X(b), hh = Math.min(per ? 30 : 46, Math.abs(x2 - x1) * .5 + 8), c = b > a ? 'H' : 'V';
+        s += `<path d="M${x1} ${Y - 5} Q${(x1 + x2) / 2} ${Y - 5 - 2 * hh} ${x2} ${Y - 5}" fill="none" stroke="${b > a ? '#1E5F68' : '#D0603F'}" stroke-width="3" stroke-linecap="round" marker-end="url(#tlp${c})"/>`;
+        if (per && u >= 20) s += `<text x="${(x1 + x2) / 2}" y="${Y - 9 - hh}" text-anchor="middle" font-size="12" font-weight="800" fill="${MK}">${i + 1}</text>`;
+        if (!per) s += `<text x="${(x1 + x2) / 2}" y="${Y - 12 - hh}" text-anchor="middle" font-size="15" font-weight="800" fill="${MK}">${Math.abs(b - a)} steg</text>`;
+      });
+    }
+    const etikett = (t, bg, ram) => `<rect x="${X(t) - lw / 2 - 4}" y="${Y + 14}" width="${lw + 8}" height="24" rx="8" fill="${bg}" stroke="${ram}" stroke-width="2"/><text x="${X(t)}" y="${Y + 31}" text-anchor="middle" font-size="16" font-weight="800" fill="${MK}">${fm(t)}</text>`;
+    if (typeof o.mark === 'number' && o.mark >= lo && o.mark <= hi) s += etikett(o.mark, '#F7E2A8', '#E9B949') + `<circle cx="${X(o.mark)}" cy="${Y}" r="9" fill="#E9B949" stroke="${MK}" stroke-width="2.5"/>`;
+    if (typeof o.start === 'number') s += etikett(o.start, '#F7E2A8', '#E9B949') + `<circle cx="${X(o.start)}" cy="${Y}" r="8" fill="#E9B949" stroke="${MK}" stroke-width="2.5"/>`;
+    if (p.length > 1 && typeof o.slut !== 'number') s += `<circle cx="${X(p[p.length - 1])}" cy="${Y}" r="7" fill="#fff" stroke="${MK}" stroke-width="3"/>`;
+    if (typeof o.slut === 'number') s += etikett(o.slut, '#DDF0E4', '#5FB08A') + `<circle cx="${X(o.slut)}" cy="${Y}" r="9" fill="#5FB08A" stroke="${MK}" stroke-width="2.5"/>`;
+    return s + '</svg>';
+  }
+  const tlW = box => Math.round(Math.max(260, Math.min(980, box.clientWidth || 600)));
+  function tlRita(box) {
+    if (!box.tl && box.dataset.tl) box.tl = JSON.parse(box.dataset.tl);
+    const o = box.tl; if (!o) return;
+    const W = tlW(box);
+    box.innerHTML = tlSvg(o, W);
+    if (o.tryck) {
+      const svg = box.querySelector('svg'), sk = tlSkala(o, W);
+      svg.onpointerdown = e => {
+        const k = svg.getBoundingClientRect(), x = (e.clientX - k.left) / k.width * W, t = Math.round((x - sk.P) / sk.u + sk.lo);
+        if (t >= sk.lo && t <= sk.hi) o.tryck(t);
+      };
+    }
+  }
+  let tlTimer;
+  window.addEventListener('resize', () => { clearTimeout(tlTimer); tlTimer = setTimeout(() => el.querySelectorAll('.tl-box').forEach(b => { if (b.offsetParent) tlRita(b); }), 120); });
+  // uppgifter: v = '1' positivt andra tal (förbi noll), '2' addera negativt, '3' subtrahera negativt, '4' blandat, '5' större tal
+  function tlGen(v) {
+    const M = v === '5' ? 60 : 10;
+    for (let i = 0; ; i++) {
+      const n = r(2, v === '5' ? 40 : 10), a = r(-M, M);
+      let op = val(['+', '−']), b = n;
+      if (v === '2') { op = '+'; b = -n; } else if (v === '3') { op = '−'; b = -n; } else if (v !== '1') b = val([n, -n]);
+      const e = a + tlD(a, op, b);
+      if (Math.abs(e) > M) continue;
+      if (a >= 0 && e >= 0 && (v === '1' || (i < 40 && Math.random() < .5))) continue;  // oftast ska start eller svar vara negativt
+      if (a === 0 && i < 30 && Math.random() < .8) continue;
+      return {a, op, b, e};
+    }
+  }
+  function tlLedtrad(a, op, b) {
+    const d = tlD(a, op, b), n = Math.abs(d), at = d > 0 ? 'höger' : 'vänster';
+    const om = b < 0 ? (op === '+' ? `Att addera ett negativt tal är samma sak som att subtrahera det motsatta talet: ${fm(a)} + ${fp(b)} = ${fm(a)} − ${-b}. ` : `Att subtrahera ett negativt tal är samma sak som att addera det motsatta talet: ${fm(a)} − ${fp(b)} = ${fm(a)} + ${-b}. `) : '';
+    return tlNb(`${om}Börja på ${fm(a)} och gå ${n} steg åt ${at}.`);
+  }
+  const tlNiva = [['1', 'Nivå 1', 'Addera och subtrahera positiva tal, förbi noll'], ['2', 'Nivå 2', 'Addera ett negativt tal'], ['3', 'Nivå 3', 'Subtrahera ett negativt tal'], ['4', 'Nivå 4', 'Blandat']];
+  const tlHoppUpg = (a, op, b) => ({typ: 'hopp', a, op, b, q: uttr(a, op, b), svar: a + tlD(a, op, b), bild: '<div class="tl-box"></div>', ledtrad: tlLedtrad(a, op, b), fakta: `${uttr(a, op, b)} = ${fm(a + tlD(a, op, b))}`});
+  function tlLista(v, n, g) { const ut = [], sedda = new Set(); for (let i = 0; ut.length < n && i < 300; i++) { const u = g(v); if (!sedda.has(u.q) || i > 250) { sedda.add(u.q); ut.push(u); } } return ut; }
+  const tlTolka = s => { const m = /^(-?\d{1,2})([pm])(-?\d{1,2})$/.exec(s || ''); if (!m) return null; const a = +m[1], b = +m[3]; return Math.abs(a) <= 50 && Math.abs(b) <= 50 ? {a, op: m[2] === 'p' ? '+' : '−', b} : null; };
+  const ORTER = ['Kiruna', 'Luleå', 'Östersund', 'Umeå', 'Stockholm', 'Göteborg', 'Malmö', 'Karlstad'];
+  Object.assign(OV, {
+    tlhopp: {del: 'neg', ikon: '↔️', namn: 'Hoppa på tallinjen', kort: 'Steg för steg: var börjar du, åt vilket håll och hur långt?',
+      exempel: 'Börja på det <b>första talet</b>. Addera ett positivt tal: gå åt <b>höger</b>. Subtrahera ett positivt tal: gå åt <b>vänster</b>.<br>Är det andra talet negativt skriver du först om: + (−6) = − 6 och − (−6) = + 6.',
+      val: tlNiva, lista: v => tlLista(v, 8, v2 => { const t = tlGen(v2); return tlHoppUpg(t.a, t.op, t.b); })},
+    tlvilken: {del: 'neg', ikon: '🔍', namn: 'Vilken uträkning?', kort: 'Titta på hoppen på tallinjen och välj uträkningen som passar.',
+      exempel: 'Den gula pricken visar var du <b>börjar</b>. Hoppen åt höger betyder att du adderar, hoppen åt vänster att du subtraherar. Räkna stegen.',
+      val: [['1', 'Nivå 1', 'Positiva steg, förbi noll'], ['2', 'Nivå 2', 'Med negativa tal i parentes'], ['3', 'Nivå 3', 'Blandat']],
+      gen(v) {
+        const t = tlGen(v === '1' ? '1' : v === '2' ? val(['2', '3']) : '4'), d = t.e - t.a, n = Math.abs(d);
+        const form = v === '1' ? 'pos' : v === '2' ? 'neg' : val(['pos', 'neg']);
+        const skriv = (a, dd, nn) => form === 'pos' ? `${fm(a)} ${dd > 0 ? '+' : '−'} ${nn}` : `${fm(a)} ${dd > 0 ? '−' : '+'} (−${nn})`;
+        const ratt = skriv(t.a, d, n), fel = [skriv(t.a, -d, n), skriv(t.e, -d, n), skriv(t.a, d, n + 1), n > 1 ? skriv(t.a, d, n - 1) : null];
+        if (t.a !== 0) fel.push(skriv(-t.a, d, n));
+        const alt = [ratt, ...blanda([...new Set(fel.filter(x => x && x !== ratt))]).slice(0, 3)];
+        return {typ: 'val', q: 'Vilken uträkning visar tallinjen?', alt, bild: `<div class="tl-box" data-tl='${tlJson({tal: [t.a, t.e], start: t.a, hopp: tlHopp(t.a, d)})}'></div>`,
+          ledtrad: `Du börjar på ${fm(t.a)} och går ${n} steg åt ${d > 0 ? 'höger' : 'vänster'}. ` + (form === 'pos' ? `Åt ${d > 0 ? 'höger betyder att du adderar' : 'vänster betyder att du subtraherar'} ${n}.` : d > 0 ? `Att subtrahera −${n} är samma sak som att addera ${n}.` : `Att addera −${n} är samma sak som att subtrahera ${n}.`),
+          fakta: `Från ${fm(t.a)}, ${n} steg åt ${d > 0 ? 'höger' : 'vänster'}: ${ratt}`};
+      }},
+    tlutan: {del: 'neg', ikon: '🧮', namn: 'Räkna utan tallinje', kort: 'Räkna själv. Tallinjen kommer fram om du behöver en ledtråd.',
+      exempel: 'Tänk dig tallinjen. Börja på det första talet och gå åt höger eller vänster.<br>Skriv minustecken med <b>±</b>-knappen eller tangenten <b>-</b>.',
+      val: [...tlNiva, ['5', 'Nivå 5', 'Större tal, blandat']],
+      gen(v) {
+        const t = tlGen(v);
+        return {typ: 'tal', minus: true, q: `${uttr(t.a, t.op, t.b)} = ?`, svar: t.e, ledtrad: tlLedtrad(t.a, t.op, t.b), tlTips: {tal: [t.a, t.e], start: t.a, hopp: tlHopp(t.a, t.e - t.a)}};
+      }},
+    tltemp: {del: 'neg', ikon: '🌡️', namn: 'Temperatur', kort: 'Temperaturen stiger och sjunker. Hur stor är temperaturskillnaden?',
+      exempel: 'Termometern är en tallinje som står upp. <b>Stiger</b> temperaturen går du uppåt (åt höger), <b>sjunker</b> den går du nedåt (åt vänster).<br><b>Temperaturskillnaden</b> är avståndet mellan två temperaturer. Räkna den högsta minus den lägsta: 4 − (−7) = 11 grader.',
+      val: [['1', 'Nivå 1', 'Temperaturen stiger eller sjunker'], ['2', 'Nivå 2', 'Temperaturskillnad'], ['3', 'Nivå 3', 'Blandat']],
+      gen(v) {
+        const typ = v === '1' ? val(['stiger', 'sjunker']) : v === '2' ? val(['skillnad', 'skillnad', 'andring']) : val(['stiger', 'sjunker', 'skillnad', 'andring', 'frys']);
+        if (typ === 'stiger' || typ === 'sjunker') {
+          const n = r(2, 12); let a;
+          do { a = r(-15, 8); } while (typ === 'stiger' ? a >= 0 || a + n > 15 : a - n >= 0 || a - n < -25);
+          const e = typ === 'stiger' ? a + n : a - n;
+          const q = typ === 'stiger' ? val([`På morgonen var det ${fm(a)} °C. Till eftermiddagen steg temperaturen ${n} grader. Vilken temperatur var det då?`, `En vinterdag var det ${fm(a)} °C klockan 8. Fram till klockan 13 steg temperaturen ${n} grader. Vilken temperatur var det klockan 13?`])
+            : val([`På kvällen var det ${fm(a)} °C. Under natten sjönk temperaturen ${n} grader. Vilken temperatur var det på morgonen?`, `Klockan 15 var det ${fm(a)} °C. Till klockan 22 sjönk temperaturen ${n} grader. Vilken temperatur var det klockan 22?`]);
+          return {typ: 'tal', minus: true, enhet: '°C', q, svar: e, ledtrad: `Temperaturen ${typ === 'stiger' ? 'steg, alltså går du åt höger (uppåt på termometern)' : 'sjönk, alltså går du åt vänster (nedåt på termometern)'}: ${fm(a)} ${typ === 'stiger' ? '+' : '−'} ${n}.`, tlTips: {tal: [a, e], start: a, hopp: tlHopp(a, e - a)}, fakta: `${fm(a)} °C ${typ === 'stiger' ? '+' : '−'} ${n} grader = ${fm(e)} °C`};
+        }
+        if (typ === 'frys') { const f = -r(16, 22), k = r(3, 7); return {typ: 'tal', q: `I frysen är det ${fm(f)} °C och i kylskåpet ${k} °C. Hur många grader varmare är det i kylskåpet?`, svar: k - f, enhet: 'grader', ledtrad: `Räkna stegen från ${fm(f)} upp till 0 (${-f} grader) och sedan från 0 upp till ${k} (${k} grader). Eller räkna ${k} − ${fp(f)}.`, tlTips: {tal: [f, k], start: f, mark: k}, fakta: `${k} − ${fp(f)} = ${k - f} grader`}; }
+        let lag, hog;
+        do { lag = r(-20, 3); hog = r(-8, 12); } while (hog - lag < 3 || !(lag < 0) || hog - lag > 25);
+        if (typ === 'andring') return {typ: 'tal', q: `På natten var det ${fm(lag)} °C och på dagen ${fm(hog)} °C. Hur många grader steg temperaturen?`, svar: hog - lag, enhet: 'grader',
+          ledtrad: hog > 0 ? `Från ${fm(lag)} upp till 0 är det ${-lag} grader. Från 0 upp till ${hog} är det ${hog} grader. Lägg ihop.` : `Räkna stegen från ${fm(lag)} upp till ${fm(hog)} på tallinjen. Eller räkna ${fm(hog)} − ${fp(lag)}.`, tlTips: {tal: [lag, hog], start: lag, mark: hog}, fakta: `${fm(hog)} − ${fp(lag)} = ${hog - lag} grader`};
+        const [o1, o2] = blanda(ORTER);
+        return {typ: 'tal', q: `Det är ${fm(hog)} °C i ${o1} och ${fm(lag)} °C i ${o2}. Hur stor är temperaturskillnaden?`, svar: hog - lag, enhet: 'grader',
+          ledtrad: `Temperaturskillnaden är avståndet mellan temperaturerna. Räkna den högsta minus den lägsta: ${fm(hog)} − ${fp(lag)}.` + (hog > 0 ? ` Eller: ${-lag} grader upp till 0 och ${hog} grader till.` : ''), tlTips: {tal: [lag, hog], start: lag, mark: hog}, fakta: `${fm(hog)} − ${fp(lag)} = ${hog - lag} grader`};
+      }},
+    tlegen: {del: 'neg', ikon: '✏️', namn: 'Skriv egen uppgift', kort: 'Skriv egna tal och räkna steg för steg på tallinjen.', egen: true,
+      exempel: 'Skriv det första talet, välj <b>+</b> eller <b>−</b> och skriv det andra talet. Talet du skriver markeras direkt på tallinjen. Använd heltal från −50 till 50.',
+      val: [], lista: v => { const p = tlTolka(v); return [tlHoppUpg(p.a, p.op, p.b)]; }},
+  });
+  ['tlvilken', 'tlutan', 'tltemp'].forEach(k => { const g = OV[k].gen; OV[k].gen = v => { const f = g(v); f.ledtrad = tlNb(f.ledtrad); return f; }; });
+  const TL_REGLER = `<div class="tl-regler"><ul>
+    <li>Talen till <b>höger</b> om 0 är <b>positiva</b>. Talen till <b>vänster</b> om 0 är <b>negativa</b>.</li>
+    <li>Ju längre till höger, desto större tal: −2 är större än −5.</li>
+    <li><b>Motsatta tal</b> ligger lika långt från 0, på var sin sida: 6 och −6.</li>
+    <li>Börja alltid på det <b>första talet</b>.</li>
+    <li><b>Addera ett positivt tal</b>: gå åt höger. &nbsp; −3 + 5 = 2</li>
+    <li><b>Subtrahera ett positivt tal</b>: gå åt vänster. &nbsp; 2 − 7 = −5</li>
+    <li><b>Addera ett negativt tal</b> är samma sak som att subtrahera det motsatta talet: &nbsp; 4 + (−6) = 4 − 6 = −2</li>
+    <li><b>Subtrahera ett negativt tal</b> är samma sak som att addera det motsatta talet: &nbsp; −4 − (−6) = −4 + 6 = 2</li></ul>
+    <p><b>Varför blir − (−6) samma som + 6?</b> Titta på mönstret: 2 − 2 = 0, &nbsp;2 − 1 = 1, &nbsp;2 − 0 = 2, &nbsp;2 − (−1) = 3, &nbsp;2 − (−2) = 4. Varje gång talet du subtraherar blir 1 mindre, blir svaret 1 större.</p></div>`;
+  if (!document.getElementById('tl-css')) document.head.insertAdjacentHTML('beforeend', `<style id="tl-css">
+.gt-start a.gs-bred{grid-column:1/-1}
+.tl-tips[hidden]{display:none!important}
+.kort-t.gt-kort:has(.tl-box){max-width:1000px}
+.tl-box{width:100%;margin:0 0 6px;touch-action:manipulation}.tl-box svg{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:none;font-family:Inter,system-ui,sans-serif}.tl-box svg.tryck{cursor:pointer}
+.gt-bild .tl-box{max-width:980px}
+.tl-instr{font-size:18px;line-height:1.45;margin:2px 0 10px;color:#2E3A36}.tl-instr .tl-nr{display:inline-block;background:var(--ink);color:#fff;border-radius:999px;padding:1px 10px;margin-right:6px;font-size:15px;font-weight:800}
+.tl-knappar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.tl-knappar button{font:inherit;font-weight:800;font-size:17px;padding:11px 18px;border-radius:14px;border:2px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer;touch-action:manipulation}
+.tl-knappar button:hover{background:var(--vl)}.tl-knappar button.knapp2{background:var(--ink);color:#fff}
+.tl-knappar .tl-rakn{font-weight:700;color:#4A433C}
+.tl-sum{background:var(--vl);border-radius:12px;padding:10px 14px;font-size:17px;margin:4px 0 0}
+.tl-regler ul{margin:6px 0 0;padding-left:22px;line-height:1.6;font-size:16px}.tl-regler p{font-size:16px;line-height:1.55;margin:10px 0 4px}
+.tl-pm{font:inherit;font-weight:900;font-size:20px;min-width:48px;border-radius:12px;border:2px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer;touch-action:manipulation}
+form .tl-pm{margin-right:8px}
+.tl-egen{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0 10px}
+.tl-egen input{font:inherit;font-size:24px;font-weight:800;width:96px!important;flex:none;padding:10px 12px;border-radius:12px;border:2px solid var(--l);text-align:center}
+.tl-egen .tl-falt{display:flex;gap:6px}.tl-egen .gt-op{margin:0}
+.tl-egen .tl-pm,.tl-egen .tl-op button{font:inherit;font-weight:900;font-size:22px;min-width:50px;padding:8px 10px;border-radius:12px;background:#fff!important;color:var(--ink)!important;border:2px solid var(--ink)!important;box-shadow:none!important;cursor:pointer}
+.tl-egen .tl-op{display:flex;gap:6px}.tl-egen .tl-op button.vald{background:var(--ink)!important;color:#fff!important}
+.tl-egen .knapp2{margin-left:6px}
+.tl-visa{font-size:22px;font-weight:800;color:var(--ink);margin:6px 0 4px;min-height:30px}
+@media (max-width:600px){.tl-instr{font-size:16.5px}.tl-knappar button{font-size:16px;padding:10px 14px}.tl-egen{gap:8px}.tl-egen input{width:62px!important;font-size:20px;padding:8px 4px}.tl-egen .tl-pm,.tl-egen .tl-op button{min-width:40px;font-size:19px;padding:6px 6px}.tl-egen .knapp2{margin-left:0;width:100%}}
+</style>`);
+  function tlEgenVy(o) {
+    el.innerHTML = `<div class="kort-t gt-val"><div class="topp"><span>${o.ikon} ${o.namn}</span></div>
+      <div class="gt-ex"><span aria-hidden="true">💡</span><div><b>Så gör du</b><p>${o.exempel}</p></div></div>
+      <form class="tl-egen" autocomplete="off"><span class="tl-falt"><button type="button" class="tl-pm" data-pm="0" aria-label="Byt tecken på första talet">±</button><input inputmode="numeric" aria-label="Första talet" placeholder="tal"></span>
+      <span class="gt-op tl-op"><button type="button" data-op="+" class="vald" aria-label="plus">+</button><button type="button" data-op="−" aria-label="minus">−</button></span>
+      <span class="tl-falt"><button type="button" class="tl-pm" data-pm="1" aria-label="Byt tecken på andra talet">±</button><input inputmode="numeric" aria-label="Andra talet" placeholder="tal"></span>
+      <button class="knapp2">Räkna på tallinjen →</button></form>
+      <p class="tl-visa" aria-live="polite"></p><div class="tl-box"></div><p class="fb" aria-live="polite"></p></div>`;
+    const inp = [...el.querySelectorAll('.tl-egen input')], visa = el.querySelector('.tl-visa'), box = el.querySelector('.tl-box'), fb = el.querySelector('.fb');
+    let op = '+';
+    const las = i => { const s = inp[i].value.trim(); if (s === '' || s === '-' || s === '−') return null; const t = tal(s); return Number.isInteger(t) ? t : NaN; };
+    const uppd = () => {  // talet eleven skriver markeras direkt på tallinjen
+      const a = las(0), b = las(1), ok = x => typeof x === 'number' && !isNaN(x) && Math.abs(x) <= 50;
+      visa.textContent = ok(a) ? (ok(b) ? `Din uppgift: ${uttr(a, op, b)}` : `Din uppgift: ${fm(a)} ${op} …`) : '';
+      box.tl = {tal: ok(a) ? [a] : [0], mark: ok(a) ? a : null, lag: true};
+      tlRita(box); fb.textContent = '';
+    };
+    inp.forEach(i => i.oninput = uppd);
+    el.querySelectorAll('[data-pm]').forEach(k => k.onclick = () => { const i = inp[+k.dataset.pm], s = i.value.trim(); i.value = /^[-−]/.test(s) ? s.slice(1) : '-' + s; i.focus(); uppd(); });
+    el.querySelectorAll('[data-op]').forEach(k => k.onclick = () => { op = k.dataset.op; el.querySelectorAll('[data-op]').forEach(x => x.classList.toggle('vald', x === k)); uppd(); });
+    el.querySelector('.tl-egen').onsubmit = e => {
+      e.preventDefault();
+      const a = las(0), b = las(1);
+      if ([a, b].some(x => x === null || isNaN(x) || Math.abs(x) > 50)) { fb.className = 'fb nej'; fb.textContent = 'Skriv två heltal från −50 till 50, till exempel −4 och −6.'; return; }
+      location.hash = `tlegen/${a}${op === '+' ? 'p' : 'm'}${b}`;
+    };
+    uppd(); inp[0].focus();
+  }
+  function hoppa(f, fb) {
+    const box = el.querySelector('.tl-box'), ctl = el.querySelector('.tl-steg'), fr = el.querySelector('.fraga');
+    const {a, op, b} = f, d = tlD(a, op, b), e = a + d, n = Math.abs(d), at = d > 0 ? 'höger' : 'vänster', pil = d > 0 ? '→' : '←';
+    const om = `${fm(a)} ${d >= 0 ? '+' : '−'} ${n}`, neg = b < 0, egen = O.egen;
+    let steg, snr = 0, forsok = 0, tips = '';
+    box.tl = {tal: [a, e], start: null, hopp: []};
+    const visaTips = (t, kl) => { fb.className = 'fb ' + (kl || 'tipsrad'); fb.textContent = (kl === 'nej' ? 'Inte riktigt. ' : '') + '💡 ' + tlNb(t); };
+    el.querySelector('.tips').onclick = () => visaTips(tips);
+    const misslyckat = (t) => { fel++; if (++forsok < 2) { visaTips(t, 'nej'); return false; } return true; };
+    const rubrik = t => `<p class="tl-instr"><span class="tl-nr">Steg ${++snr}</span>${t}</p>`;
+    function stegStart() {
+      steg = 'start'; forsok = 0;
+      tips = a < 0 ? `Negativa tal ligger till vänster om 0. ${fm(a)} ligger ${-a} steg till vänster om 0.` : a > 0 ? `Positiva tal ligger till höger om 0. ${a} ligger ${a} steg till höger om 0.` : 'Talet 0 ligger mitt emellan de negativa och de positiva talen.';
+      ctl.innerHTML = rubrik(`Var börjar du? Tryck på <b>${fm(a)}</b> på tallinjen.`);
+      box.tl.tryck = t => {
+        if (t === a) { box.tl.tryck = null; box.tl.start = a; tlRita(box); fb.className = 'fb'; fb.textContent = ''; return neg ? stegOm() : n ? stegRikt() : slut(); }
+        box.tl.mark = t; tlRita(box);
+        if (misslyckat(`Du tryckte på ${fm(t)}. ${tips}`)) { box.tl.mark = null; box.tl.tryck = null; box.tl.start = a; tlRita(box); fb.className = 'fb nej'; fb.textContent = `Du börjar på ${fm(a)}. Titta var den gula pricken är.`; setTimeout(() => neg ? stegOm() : n ? stegRikt() : slut(), 1400); }
+      };
+      tlRita(box);
+    }
+    function stegOm() {
+      steg = 'om'; forsok = 0;
+      tips = op === '+' ? `Att addera ett negativt tal är samma sak som att subtrahera det motsatta talet: + (−${-b}) = − ${-b}.` : `Att subtrahera ett negativt tal är samma sak som att addera det motsatta talet: − (−${-b}) = + ${-b}.`;
+      const alt = [`${fm(a)} + ${-b}`, `${fm(a)} − ${-b}`];
+      ctl.innerHTML = rubrik(`Det andra talet är negativt. Skriv om uträkningen utan parentes. Vilken uträkning betyder samma sak som <b>${uttr(a, op, b)}</b>?`) + `<div class="alt">${alt.map(x => `<button class="mb" type="button">${x}</button>`).join('')}</div>`;
+      ctl.querySelectorAll('.mb').forEach(k => k.onclick = () => {
+        if (k.textContent === om) { k.classList.add('par'); ctl.querySelectorAll('.mb').forEach(x => x.disabled = true); fr.innerHTML = `${uttr(a, op, b)} = ${om}`; fb.className = 'fb'; fb.textContent = ''; return setTimeout(n ? stegRikt : slut, 600); }
+        k.disabled = true; k.classList.add('fel', 'kvar');
+        if (misslyckat(tips)) { ctl.querySelectorAll('.mb').forEach(x => { x.disabled = true; if (x.textContent === om) x.classList.add('par'); }); fr.innerHTML = `${uttr(a, op, b)} = ${om}`; visaTips(tips, 'tipsrad'); setTimeout(n ? stegRikt : slut, 2600); }
+      });
+    }
+    function stegRikt() {
+      steg = 'rikt'; forsok = 0;
+      tips = d > 0 ? `Du adderar ${n}. Att addera ett positivt tal betyder att gå åt höger, mot större tal.` : `Du subtraherar ${n}. Att subtrahera ett positivt tal betyder att gå åt vänster, mot mindre tal.`;
+      ctl.innerHTML = rubrik(`${neg ? `Räkna nu <b>${om}</b>. ` : ''}Åt vilket håll ska du gå på tallinjen?`) + `<div class="alt"><button class="mb" type="button" data-r="-1">← Åt vänster</button><button class="mb" type="button" data-r="1">Åt höger →</button></div>`;
+      ctl.querySelectorAll('.mb').forEach(k => k.onclick = () => {
+        if (+k.dataset.r === Math.sign(d)) { k.classList.add('par'); ctl.querySelectorAll('.mb').forEach(x => x.disabled = true); fb.className = 'fb'; fb.textContent = ''; return setTimeout(stegHoppa, 500); }
+        k.disabled = true; k.classList.add('fel', 'kvar');
+        if (misslyckat(tips)) { ctl.querySelectorAll('.mb').forEach(x => { x.disabled = true; if (+x.dataset.r === Math.sign(d)) x.classList.add('par'); }); visaTips(tips, 'tipsrad'); setTimeout(stegHoppa, 2200); }
+      });
+    }
+    function stegHoppa() {
+      steg = 'hoppa'; forsok = 0;
+      const sg = Math.sign(d), pos = () => box.tl.hopp.length ? box.tl.hopp[box.tl.hopp.length - 1] : a, sk = tlSkala(box.tl, tlW(box));
+      tips = `Du ska gå ${n} steg åt ${at}, från ${fm(a)}. Räkna stegen ett i taget.${a * e < 0 ? ' Stanna inte vid 0, fortsätt förbi.' : ''}`;
+      ctl.innerHTML = rubrik(`Gå <b>${n} steg åt ${at}</b>. Tryck på hoppknappen en gång för varje steg, eller tryck på talet där du landar.`) +
+        `<div class="tl-knappar">${sg < 0 ? `<button type="button" data-h="${-10}" ${n < 10 ? 'hidden' : ''}>← 10 steg</button><button type="button" data-h="-1">← Hoppa 1 steg</button>` : `<button type="button" data-h="1">Hoppa 1 steg →</button><button type="button" data-h="10" ${n < 10 ? 'hidden' : ''}>10 steg →</button>`}
+        <button type="button" data-h="0">Ångra</button><button type="button" class="knapp2" data-klar>Här landar jag</button><span class="tl-rakn" aria-live="polite"></span></div>`;
+      const rakn = ctl.querySelector('.tl-rakn');
+      const satt = lista => { box.tl.hopp = lista; tlRita(box); rakn.textContent = `Du har gått ${lista.length} steg.`; fb.className = 'fb'; fb.textContent = ''; };
+      box.tl.tryck = t => { if (t === a || Math.sign(t - a) === sg) satt(tlHopp(a, t - a)); else { fb.className = 'fb nej'; fb.textContent = `Du ska gå åt ${at} från ${fm(a)}.`; } };
+      ctl.querySelectorAll('[data-h]').forEach(k => k.onclick = () => {
+        const h = +k.dataset.h;
+        if (h === 0) return satt(box.tl.hopp.slice(0, -1));
+        let ny = pos() + h; ny = Math.max(sk.lo, Math.min(sk.hi, ny));
+        satt(tlHopp(a, ny - a));
+      });
+      ctl.querySelector('[data-klar]').onclick = () => {
+        const c = box.tl.hopp.length;
+        if (pos() === e) return slut();
+        if (misslyckat(c ? `Du har gått ${c} steg. Du ska gå ${n} steg.` : `Du har inte hoppat än. Tryck på ${pil}-knappen ${n} gånger.`)) { box.tl.hopp = tlHopp(a, d); tlRita(box); visaTips(`Så här blir det: ${n} steg åt ${at} från ${fm(a)}.`, 'tipsrad'); setTimeout(slut, 1800); }
+      };
+      tlRita(box); rakn.textContent = 'Du har gått 0 steg.';
+      try { ctl.querySelector('[data-h]:not([hidden])').focus({preventScroll: true}); } catch (x) {}
+    }
+    function slut() {
+      steg = 'klar'; box.tl.tryck = null; box.tl.start = a; box.tl.hopp = tlHopp(a, d); box.tl.slut = e; tlRita(box);
+      fr.innerHTML = `${uttr(a, op, b)} = ${neg ? om + ' = ' : ''}<b>${fm(e)}</b>`;
+      ctl.innerHTML = `<p class="tl-sum">Du började på <b>${fm(a)}</b> och gick ${n} steg${n ? ' åt ' + at : ''}. Du landade på <b>${fm(e)}</b>.</p>`;
+      el.querySelector('.tips').style.display = 'none';
+      if (!fel) { ratt++; svit++; fb.className = 'fb ok'; fb.textContent = val(BRA); }
+      else { svit = 0; if (!egen) missar.push(f.fakta); fb.className = 'fb nej'; fb.textContent = 'Titta på hoppen på tallinjen en gång till.'; }
+      fb.insertAdjacentHTML('beforeend', ` <button class="lank" type="button">${egen ? 'Skriv en ny uppgift →' : 'Nästa →'}</button>`);
+      const k = fb.querySelector('button'); k.onclick = () => { if (egen) location.hash = 'tlegen'; else ny(); }; k.focus({preventScroll: true});
+    }
+    stegStart();
+  }
+
   // ---------- Visning ----------
   if (window.MK_IK2) Object.entries(OV).forEach(([k, o]) => { o.ikonBild = `<img src="bilder/ikoner/gt-${k}.png" alt="">`; o.ikon = `<img class="gt-ikm" src="bilder/ikoner/gt-${k}.png" alt="">`; });  // enhetliga ikoner (enhetliga_ikoner.py)
-  const DELAR = [['position', 'Positionssystemet', 'Förstå ental, tiotal, hundratal, tusental och decimalernas platsvärde.'], ['rakna', 'Huvudräkning', 'Räkna i huvudet. Du får 10 uppgifter med nya tal varje gång.'], ['tid', 'Klocka och tid', 'Läs klockan, ställ visarna och räkna med tid.'], ['enhet', 'Enheter', 'Längd, volym, vikt och tid. Välj rätt enhet och byt mellan enheter.']];
+  const DELAR = [['position', 'Positionssystemet', 'Förstå ental, tiotal, hundratal, tusental och decimalernas platsvärde.'], ['rakna', 'Huvudräkning', 'Räkna i huvudet. Du får 10 uppgifter med nya tal varje gång.'], ['tid', 'Klocka och tid', 'Läs klockan, ställ visarna och räkna med tid.'], ['enhet', 'Enheter', 'Längd, volym, vikt och tid. Välj rätt enhet och byt mellan enheter.'], ['neg', 'Negativa tal', 'Addera och subtrahera med negativa tal. Se varje steg på tallinjen, räkna med temperaturer och skriv egna uppgifter.']];
   // Avrundning eller överslag? Skillnaden ligger i syftet. Visas i båda övningarna och under Huvudräkning.
   const SKILLNAD = `<div class="gt-skill"><div><b>Avrundning</b><i>Syfte: skriva ett tal enklare</i><p>Du har redan ett tal, till exempel ett svar, ett mätvärde eller ett pris. Du gör talet enklare eller visar det med lagom noggrannhet.</p><p class="gt-ex2">348 elever ≈ <b>350</b> elever<br>2,846 kg ≈ <b>2,8</b> kg<br>24,60 kr ≈ <b>25</b> kr</p></div>
     <div><b>Överslagsräkning</b><i>Syfte: få ett ungefärligt svar på en uträkning</i><p>Du ska räkna något, men vill snabbt veta ungefär vad svaret blir. Då ser du om ditt exakta svar är rimligt. Du avrundar talen först och räknar sedan.</p><p class="gt-ex2">49 · 21 ≈ 50 · 20 = <b>1 000</b><br>Räknade du 49 · 21 = 10&nbsp;290? Överslaget visar att det är fel.</p></div></div>
     <p class="gt-skill-n"><b>Kort sagt:</b> avrundning gör <b>ett tal</b> enklare. Överslagsräkning ger ett ungefärligt <b>svar på en uträkning</b>. Avrundning är verktyget du använder när du gör ett överslag.</p>`;
   const KLOCKORD = [[7, 0, 'klockan 7', '7.00'], [7, 30, 'halv 8', '7.30'], [7, 15, 'kvart över 7', '7.15'], [7, 45, 'kvart i 8', '7.45'], [7, 5, 'fem över 7', '7.05'], [7, 55, 'fem i 8', '7.55']];
   // Startvy (2026-11-22): fyra rutor, en per del, som leder till #del-<del>
-  const DELIK = {position: 'position', rakna: 'huvud', tid: 'klocka', enhet: 'enheter'};
-  const DELEMO = {position: '🔢', rakna: '🧠', tid: '🕒', enhet: '📏'};
+  const DELIK = {position: 'position', rakna: 'huvud', tid: 'klocka', enhet: 'enheter', neg: 'negativa'};
+  const DELEMO = {position: '🔢', rakna: '🧠', tid: '🕒', enhet: '📏', neg: '➖'};
   if (!document.getElementById('gt-start-css')) document.head.insertAdjacentHTML('beforeend', `<style id="gt-start-css">
 .gt-start{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;max-width:1150px}
 .gt-start a{display:flex;gap:20px;align-items:center;background:#fff;color:var(--ink);border-radius:20px;padding:24px 26px;text-decoration:none;box-shadow:inset 0 0 0 2px var(--l),0 4px 12px #1E2B3A12;transition:transform .15s,box-shadow .15s}
@@ -632,7 +923,7 @@
     el.innerHTML = '<div class="gt-start">' + DELAR.map(([d, rub, txt]) => {
       const n = Object.values(OV).filter(o => o.del === d).length;
       const ik = window.MK_IK2 ? `<span class="gs-ik b" aria-hidden="true"><img src="bilder/ikoner/${DELIK[d]}.png" alt=""></span>` : `<span class="gs-ik" aria-hidden="true">${DELEMO[d]}</span>`;
-      return `<a href="#del-${d}">${ik}<span><b>${rub}</b><small>${txt}</small><em>${n} övningar →</em></span></a>`;
+      return `<a href="#del-${d}"${d === 'neg' ? ' class="gs-bred"' : ''}>${ik}<span><b>${rub}</b><small>${txt}</small><em>${n} övningar →</em></span></a>`;
     }).join('') + '</div>';
   }
   function meny(bara) {  // bara = 'tid' m.fl.: visa bara den delen
@@ -643,6 +934,7 @@
       (d === 'position' ? `<details class="gt-ord"><summary>📖 Positionstabellen</summary><div class="gt-trappor">${postabell([3, 7, 5, 2, 4, 8, 6].map((s, i) => ({s, e: 3 - i})))}
         <ul><li>Talet ovan är <b>3 752,486</b>. Siffrans <b>position</b> avgör siffrans <b>platsvärde</b>: 7 har värdet 700 och 8 har värdet 0,08.</li><li>Varje plats är <b>10 gånger större</b> än platsen till höger.</li><li><b>10 ental = 1 tiotal</b>, 10 tiotal = 1 hundratal, 10 hundratal = 1 tusental.</li>
         <li><b>10 tiondelar = 1 ental</b>, 10 hundradelar = 1 tiondel, 10 tusendelar = 1 hundradel.</li><li>Decimaltecknet (<b>kommat</b>) står mellan entalen och tiondelarna. Till vänster om kommat heter platserna något med <b>tal</b>, till höger något med <b>del</b>.</li><li>Ett tal skrivet med sina platsvärden är skrivet i <b>utvecklad form</b>: 4 327 = 4 000 + 300 + 20 + 7.</li><li><b>Nollan</b> håller en plats tom: 305 = 3 hundratal, 0 tiotal och 5 ental.</li></ul></div></details>` : '') +
+      (d === 'neg' ? `<details class="gt-ord"><summary>📖 Så fungerar tallinjen</summary>${TL_REGLER}</details>` : '') +
       (d === 'rakna' ? `<details class="gt-ord"><summary>📖 Avrundning eller överslag?</summary><div class="gt-trappor">${SKILLNAD}</div></details>` : '') +
       (d === 'tid' ? `<details class="gt-ord"><summary>📖 Att läsa av klockan</summary><div class="gt-ordgrid">${KLOCKORD.map(([h, m, f, d]) => `<div>${klocka(h, m, 'liten')}<b>${f}</b><span>${d}</span></div>`).join('')}</div>
         <ul><li><b>timvisaren</b> = den korta visaren, <b>minutvisaren</b> = den långa visaren</li><li><b>över</b> = minuter efter hel timme</li><li><b>i</b> = minuter kvar till nästa timme</li><li><b>halv 8</b> = halvvägs till 8, alltså 7.30</li>
@@ -653,6 +945,7 @@
   }
   function valmeny(k) {
     const o = OV[k];
+    if (o.egen) return tlEgenVy(o);
     el.innerHTML = `<div class="kort-t gt-val"><div class="topp"><span>${o.ikon} ${o.namn}</span></div>
       <div class="gt-ex"><span aria-hidden="true">💡</span><div><b>Så gör du</b><p>${o.exempel}</p></div></div>
       ${o.skillnad ? `<details class="gt-ord"><summary>🤔 Avrundning eller överslag? Vad är skillnaden?</summary><div class="gt-trappor">${SKILLNAD}</div></details>` : ''}
@@ -688,28 +981,33 @@
     fraga = lista[nr++]; fel = 0;
     const f = fraga;
     let svar = '';
-    if (f.typ === 'tal') svar = `<form><input inputmode="decimal" autocomplete="off" aria-label="Ditt svar" placeholder="Svar">${f.enhet ? `<span class="gt-enh">${f.enhet}</span>` : ''}<button>Svara</button></form>`;
+    if (f.typ === 'tal') svar = `<form>${f.minus ? '<button type="button" class="tl-pm" aria-label="Byt tecken">±</button>' : ''}<input inputmode="decimal" autocomplete="off" aria-label="Ditt svar" placeholder="Svar">${f.enhet ? `<span class="gt-enh">${f.enhet}</span>` : ''}<button>Svara</button></form>`;
     else if (f.typ === 'tid') svar = '<form class="gt-tid"><input inputmode="numeric" maxlength="2" aria-label="Timmar" placeholder="tt"><span class="gt-kolon">:</span><input inputmode="numeric" maxlength="2" aria-label="Minuter" placeholder="mm"><button>Svara</button></form>';
     else if (f.typ === 'langd') svar = '<form class="gt-tid"><input inputmode="numeric" maxlength="2" aria-label="Timmar"><span class="gt-enh">h</span><input inputmode="numeric" maxlength="2" aria-label="Minuter"><span class="gt-enh">min</span><button>Svara</button></form>';
+    else if (f.typ === 'hopp') svar = '<div class="tl-steg"></div>';
     else if (f.typ === 'val') svar = `<div class="alt">${blanda(f.alt).map(a => `<button class="mb" type="button">${a}</button>`).join('')}</div>`;
     else if (f.typ === 'stall') svar = `<div class="gt-stall"><div class="gt-knappar"><button type="button" data-d="-60">− 1 h</button><button type="button" data-d="60">+ 1 h</button>
       <button type="button" data-d="-${f.steg}">− ${f.steg} min</button><button type="button" data-d="${f.steg}">+ ${f.steg} min</button></div><button class="knapp2 gt-klar" type="button">Klar</button></div>`;
-    el.innerHTML = `<div class="kort-t gt-kort"><div class="topp"><span>${O.ikon} ${O.namn} · ${namnVal()}</span><span>Uppgift ${nr} av ${lista.length} · ⭐ ${ratt}${svit >= 3 ? ' · 🔥 ' + svit + ' i rad' : ''}</span></div>
+    el.innerHTML = `<div class="kort-t gt-kort"><div class="topp"><span>${O.ikon} ${O.namn}${namnVal() ? ' · ' + namnVal() : ''}</span><span>${O.egen ? 'Egen uppgift ·' : `Uppgift ${nr} av ${lista.length} ·`} ⭐ ${ratt}${svit >= 3 ? ' · 🔥 ' + svit + ' i rad' : ''}</span></div>
       <div class="bar"><i style="width:${(nr - 1) / lista.length * 100}%"></i></div>
       <div class="fraga${f.q.length > 40 ? ' liten' : ''}">${f.q}</div>
       ${f.typ === 'stall' ? klocka(0, 0, 'stor drag') : f.bild ? `<div class="gt-bild">${f.bild}</div>` : ''}
-      ${svar}<p class="fb" aria-live="polite"></p><button class="lank tips" type="button">Visa ledtråd</button></div>`;
+      ${f.tlTips ? `<div class="gt-bild tl-tips" hidden><div class="tl-box" data-tl='${tlJson(f.tlTips)}'></div></div>` : ''}${svar}<p class="fb" aria-live="polite"></p><button class="lank tips" type="button">Visa ledtråd</button></div>`;
     const fb = el.querySelector('.fb');
-    el.querySelector('.tips').onclick = () => { fb.className = 'fb tipsrad'; fb.textContent = '💡 ' + f.ledtrad; };
+    el.querySelectorAll('.gt-bild .tl-box[data-tl]').forEach(b => { if (!b.closest('[hidden]')) tlRita(b); });
+    const visaTl = () => { const t = el.querySelector('.tl-tips'); if (t && t.hidden) { t.hidden = false; tlRita(t.querySelector('.tl-box')); } };
+    const pm = el.querySelector('form .tl-pm'); if (pm) pm.onclick = () => { const i = el.querySelector('form input'), s = i.value.trim(); i.value = /^[-−]/.test(s) ? s.slice(1) : '-' + s; i.focus(); };
+    el.querySelector('.tips').onclick = () => { fb.className = 'fb tipsrad'; fb.textContent = '💡 ' + f.ledtrad; visaTl(); };
     const ratta = () => { if (!fel) { ratt++; svit++; } else svit = 0; fb.className = 'fb ok'; fb.textContent = val(BRA); setTimeout(ny, 1000); };
     const nasta = (text) => {
       svit = 0;
       const q = f.q.replace(/<[^>]+>/g, '');
       if (!(f.typ === 'val' && f.bild)) missar.push(f.fakta || (/=\s*$/.test(q) ? `${q} ${text}` : f.typ === 'langd' && q.includes('? h') ? q.replace('? h ? min', text) : f.typ === 'tal' && q.includes('?') ? q.replace('?', text) : `${q} → ${text}`));
       fb.className = 'fb nej'; fb.innerHTML = `Rätt svar är <b>${text}</b>. ${f.ledtrad} <button class="lank" type="button">Nästa →</button>`;
-      fb.querySelector('button').onclick = ny; fb.querySelector('button').focus();
+      fb.querySelector('button').onclick = ny; fb.querySelector('button').focus(); visaTl();
     };
-    const igen = () => { fb.className = 'fb nej'; fb.textContent = 'Inte riktigt. Försök en gång till! 💡 ' + f.ledtrad; };
+    const igen = () => { fb.className = 'fb nej'; fb.textContent = 'Inte riktigt. Försök en gång till! 💡 ' + f.ledtrad; visaTl(); };
+    if (f.typ === 'hopp') return hoppa(f, fb);
     if (f.typ === 'val') {
       el.querySelectorAll('.alt .mb').forEach(b => b.onclick = () => {
         if (b.textContent === f.alt[0]) { el.querySelectorAll('.alt .mb').forEach(x => x.disabled = true); b.classList.add('par'); ratta(); return; }
@@ -780,12 +1078,12 @@
   }
   function route() {
     const [k, v] = decodeURIComponent(location.hash.slice(1)).split('/');
-    if (OV[k] && v && OV[k].val.some(a => a[0] === v)) start(k, v);
+    if (OV[k] && v && (OV[k].val.some(a => a[0] === v) || (OV[k].egen && tlTolka(v)))) start(k, v);
     else if (OV[k]) valmeny(k);
     else meny(DELAR.some(x => 'del-' + x[0] === k) ? k.slice(4) : '');
     if (k) el.scrollIntoView({block: 'start', behavior: 'smooth'});
   }
-  window.GT_TEST = {OV, fras, del, tt, ENH, ordTal};  // för automatiska tester
+  window.GT_TEST = {tlSkala, tlGen, OV, fras, del, tt, ENH, ordTal};  // för automatiska tester
   window.addEventListener('hashchange', route);
   // Tillbaka: har man bytt vy på sidan går knappen ett steg bakåt här
   let steg = 0;

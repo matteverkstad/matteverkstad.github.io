@@ -1,7 +1,7 @@
 {
   "name": "Matteverkstad",
   "short_name": "Matteverkstad",
-  "description": "Träna positionssystemet, huvudräkning, klocka och tid och enheter.",
+  "description": "Träna positionssystemet, huvudräkning, klocka och tid, enheter och negativa tal.",
   "lang": "sv",
   "start_url": "./",
   "scope": "./",
